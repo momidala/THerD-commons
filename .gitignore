@@ -10,3 +10,6 @@ generated/
 .idea/
 *.swp
 *~
+
+# Platform-level planning (managed in THerD-platform)
+.planning/
