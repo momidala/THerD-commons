@@ -1,0 +1,12 @@
+# Build artifacts
+build/
+target/
+
+# Generated code (regenerated from schema)
+generated/
+
+# Editor files
+.vscode/
+.idea/
+*.swp
+*~
