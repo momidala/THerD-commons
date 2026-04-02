@@ -7,6 +7,11 @@
 # Environment:
 #   GOLDEN_DIR          Override path to golden binary directory
 #   THERD_GENERATED_H   Override path to pre-generated C headers directory
+#   FLATCC_DIR          Override path to a flatcc source/install prefix.
+#                       Sets FLATCC_INCLUDE=$FLATCC_DIR/include and
+#                       FLATCC_LIB=$FLATCC_DIR/lib unless those are set
+#                       explicitly. Required for CI where flatcc is built
+#                       from source (not installed system-wide).
 #   FLATCC_INCLUDE      Override path to flatcc include directory
 #   FLATCC_LIB          Override path to flatcc library directory
 set -euo pipefail
@@ -29,6 +34,14 @@ THERD_DIR="$REPO_ROOT/../THerD"
 
 # Pre-generated C headers (v1.1.0 headers, backward-compatible for v1.0.0 types)
 THERD_GENERATED_H="${THERD_GENERATED_H:-$THERD_DIR/src/protocol/generated}"
+
+# FLATCC_DIR: optional single-prefix override (e.g. CI builds flatcc from
+# source). Explicit FLATCC_INCLUDE / FLATCC_LIB take precedence over it.
+FLATCC_DIR="${FLATCC_DIR:-}"
+if [ -n "$FLATCC_DIR" ]; then
+    FLATCC_INCLUDE="${FLATCC_INCLUDE:-$FLATCC_DIR/include}"
+    FLATCC_LIB="${FLATCC_LIB:-$FLATCC_DIR/lib}"
+fi
 
 # flatcc include/lib from THerD's CMake FetchContent build
 FLATCC_INCLUDE="${FLATCC_INCLUDE:-$THERD_DIR/build/_deps/flatcc-src/include}"
