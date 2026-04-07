@@ -6,7 +6,7 @@
  *
  * Wire format: FlatBuffers binary
  * Transport: WebSocket for real-time messages, HTTP for asset transfer
- * Version: 1.0.0
+ * Version: 1.1.0
  */
 
 namespace THerD.Protocol;
@@ -70,12 +70,23 @@ table LeaveWorld {
   // Empty table - presence signals intent
 }
 
+/// Client sends a discrete script state change for a shared object (multiuser worlds only).
+/// Sent when a Gravity script calls object.setState(key, value).
+/// value is JSON-encoded (string, number, boolean, or null).
+/// Server broadcasts as ObjectStateBroadcast to all other clients.
+table ObjectStateChange {
+  node_id: uint32;
+  key: string;
+  value: string;
+}
+
 /// Union of all client message types
 union ClientPayload {
   ClientHandshake,
   JoinWorld,
   StateUpdate,
-  LeaveWorld
+  LeaveWorld,
+  ObjectStateChange
 }
 
 /// Client message envelope (WebSocket binary frame contains one of these)
@@ -97,6 +108,7 @@ table ServerHandshake {
   server_version: string;
   accepted: bool;
   reject_reason: string;
+  player_node_id: uint32;  // Server-assigned node ID for this client's player. 0 = no player node.
 }
 
 /// Asset manifest entry
@@ -139,6 +151,16 @@ table StateBroadcast {
   source_client_id: uint32;
 }
 
+/// Server broadcast of a discrete object state change to all other clients in the world.
+/// Clients apply this by calling the equivalent of object.setState(key, value) locally.
+/// Clients skip broadcasts where source_client_id matches their own client ID.
+table ObjectStateBroadcast {
+  node_id: uint32;
+  key: string;
+  value: string;
+  source_client_id: uint32;
+}
+
 /// RTK correction relay (opaque RTCM3 binary passthrough)
 table RtkCorrection {
   rtcm_data: [ubyte];    // Raw RTCM3 binary frame
@@ -158,7 +180,8 @@ union ServerPayload {
   WorldStateSnapshot,
   StateBroadcast,
   RtkCorrection,
-  ServerError
+  ServerError,
+  ObjectStateBroadcast
 }
 
 /// Server message envelope (WebSocket binary frame contains one of these)
