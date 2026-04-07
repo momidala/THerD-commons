@@ -15,15 +15,16 @@ extern crate alloc;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
 pub const ENUM_MIN_CLIENT_PAYLOAD: u8 = 0;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
-pub const ENUM_MAX_CLIENT_PAYLOAD: u8 = 4;
+pub const ENUM_MAX_CLIENT_PAYLOAD: u8 = 5;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
 #[allow(non_camel_case_types)]
-pub const ENUM_VALUES_CLIENT_PAYLOAD: [ClientPayload; 5] = [
+pub const ENUM_VALUES_CLIENT_PAYLOAD: [ClientPayload; 6] = [
   ClientPayload::NONE,
   ClientPayload::ClientHandshake,
   ClientPayload::JoinWorld,
   ClientPayload::StateUpdate,
   ClientPayload::LeaveWorld,
+  ClientPayload::ObjectStateChange,
 ];
 
 /// Union of all client message types
@@ -37,15 +38,17 @@ impl ClientPayload {
   pub const JoinWorld: Self = Self(2);
   pub const StateUpdate: Self = Self(3);
   pub const LeaveWorld: Self = Self(4);
+  pub const ObjectStateChange: Self = Self(5);
 
   pub const ENUM_MIN: u8 = 0;
-  pub const ENUM_MAX: u8 = 4;
+  pub const ENUM_MAX: u8 = 5;
   pub const ENUM_VALUES: &'static [Self] = &[
     Self::NONE,
     Self::ClientHandshake,
     Self::JoinWorld,
     Self::StateUpdate,
     Self::LeaveWorld,
+    Self::ObjectStateChange,
   ];
   /// Returns the variant's name or "" if unknown.
   pub fn variant_name(self) -> Option<&'static str> {
@@ -55,6 +58,7 @@ impl ClientPayload {
       Self::JoinWorld => Some("JoinWorld"),
       Self::StateUpdate => Some("StateUpdate"),
       Self::LeaveWorld => Some("LeaveWorld"),
+      Self::ObjectStateChange => Some("ObjectStateChange"),
       _ => None,
     }
   }
@@ -114,10 +118,10 @@ pub struct ClientPayloadUnionTableOffset {}
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
 pub const ENUM_MIN_SERVER_PAYLOAD: u8 = 0;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
-pub const ENUM_MAX_SERVER_PAYLOAD: u8 = 6;
+pub const ENUM_MAX_SERVER_PAYLOAD: u8 = 7;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
 #[allow(non_camel_case_types)]
-pub const ENUM_VALUES_SERVER_PAYLOAD: [ServerPayload; 7] = [
+pub const ENUM_VALUES_SERVER_PAYLOAD: [ServerPayload; 8] = [
   ServerPayload::NONE,
   ServerPayload::ServerHandshake,
   ServerPayload::WorldMetadata,
@@ -125,6 +129,7 @@ pub const ENUM_VALUES_SERVER_PAYLOAD: [ServerPayload; 7] = [
   ServerPayload::StateBroadcast,
   ServerPayload::RtkCorrection,
   ServerPayload::ServerError,
+  ServerPayload::ObjectStateBroadcast,
 ];
 
 /// Union of all server message types
@@ -140,9 +145,10 @@ impl ServerPayload {
   pub const StateBroadcast: Self = Self(4);
   pub const RtkCorrection: Self = Self(5);
   pub const ServerError: Self = Self(6);
+  pub const ObjectStateBroadcast: Self = Self(7);
 
   pub const ENUM_MIN: u8 = 0;
-  pub const ENUM_MAX: u8 = 6;
+  pub const ENUM_MAX: u8 = 7;
   pub const ENUM_VALUES: &'static [Self] = &[
     Self::NONE,
     Self::ServerHandshake,
@@ -151,6 +157,7 @@ impl ServerPayload {
     Self::StateBroadcast,
     Self::RtkCorrection,
     Self::ServerError,
+    Self::ObjectStateBroadcast,
   ];
   /// Returns the variant's name or "" if unknown.
   pub fn variant_name(self) -> Option<&'static str> {
@@ -162,6 +169,7 @@ impl ServerPayload {
       Self::StateBroadcast => Some("StateBroadcast"),
       Self::RtkCorrection => Some("RtkCorrection"),
       Self::ServerError => Some("ServerError"),
+      Self::ObjectStateBroadcast => Some("ObjectStateBroadcast"),
       _ => None,
     }
   }
@@ -1170,6 +1178,140 @@ impl ::core::fmt::Debug for LeaveWorld<'_> {
       ds.finish()
   }
 }
+pub enum ObjectStateChangeOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+/// Client sends a discrete script state change for a shared object (multiuser worlds only).
+/// Sent when a Gravity script calls object.setState(key, value).
+/// value is JSON-encoded (string, number, boolean, or null).
+/// Server broadcasts as ObjectStateBroadcast to all other clients.
+pub struct ObjectStateChange<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for ObjectStateChange<'a> {
+  type Inner = ObjectStateChange<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> ObjectStateChange<'a> {
+  pub const VT_NODE_ID: ::flatbuffers::VOffsetT = 4;
+  pub const VT_KEY: ::flatbuffers::VOffsetT = 6;
+  pub const VT_VALUE: ::flatbuffers::VOffsetT = 8;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    ObjectStateChange { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args ObjectStateChangeArgs<'args>
+  ) -> ::flatbuffers::WIPOffset<ObjectStateChange<'bldr>> {
+    let mut builder = ObjectStateChangeBuilder::new(_fbb);
+    if let Some(x) = args.value { builder.add_value(x); }
+    if let Some(x) = args.key { builder.add_key(x); }
+    builder.add_node_id(args.node_id);
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn node_id(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(ObjectStateChange::VT_NODE_ID, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn key(&self) -> Option<&'a str> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(ObjectStateChange::VT_KEY, None)}
+  }
+  #[inline]
+  pub fn value(&self) -> Option<&'a str> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(ObjectStateChange::VT_VALUE, None)}
+  }
+}
+
+impl ::flatbuffers::Verifiable for ObjectStateChange<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<u32>("node_id", Self::VT_NODE_ID, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("key", Self::VT_KEY, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("value", Self::VT_VALUE, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct ObjectStateChangeArgs<'a> {
+    pub node_id: u32,
+    pub key: Option<::flatbuffers::WIPOffset<&'a str>>,
+    pub value: Option<::flatbuffers::WIPOffset<&'a str>>,
+}
+impl<'a> Default for ObjectStateChangeArgs<'a> {
+  #[inline]
+  fn default() -> Self {
+    ObjectStateChangeArgs {
+      node_id: 0,
+      key: None,
+      value: None,
+    }
+  }
+}
+
+pub struct ObjectStateChangeBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> ObjectStateChangeBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_node_id(&mut self, node_id: u32) {
+    self.fbb_.push_slot::<u32>(ObjectStateChange::VT_NODE_ID, node_id, 0);
+  }
+  #[inline]
+  pub fn add_key(&mut self, key: ::flatbuffers::WIPOffset<&'b  str>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(ObjectStateChange::VT_KEY, key);
+  }
+  #[inline]
+  pub fn add_value(&mut self, value: ::flatbuffers::WIPOffset<&'b  str>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(ObjectStateChange::VT_VALUE, value);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> ObjectStateChangeBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    ObjectStateChangeBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<ObjectStateChange<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for ObjectStateChange<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("ObjectStateChange");
+      ds.field("node_id", &self.node_id());
+      ds.field("key", &self.key());
+      ds.field("value", &self.value());
+      ds.finish()
+  }
+}
 pub enum ClientMessageOffset {}
 #[derive(Copy, Clone, PartialEq)]
 
@@ -1298,6 +1440,21 @@ impl<'a> ClientMessage<'a> {
     }
   }
 
+  #[inline]
+  #[allow(non_snake_case)]
+  pub fn payload_as_object_state_change(&self) -> Option<ObjectStateChange<'a>> {
+    if self.payload_type() == ClientPayload::ObjectStateChange {
+      self.payload().map(|t| {
+       // Safety:
+       // Created from a valid Table for this object
+       // Which contains a valid union in this slot
+       unsafe { ObjectStateChange::init_from_table(t) }
+     })
+    } else {
+      None
+    }
+  }
+
 }
 
 impl ::flatbuffers::Verifiable for ClientMessage<'_> {
@@ -1312,6 +1469,7 @@ impl ::flatbuffers::Verifiable for ClientMessage<'_> {
           ClientPayload::JoinWorld => v.verify_union_variant::<::flatbuffers::ForwardsUOffset<JoinWorld>>("ClientPayload::JoinWorld", pos),
           ClientPayload::StateUpdate => v.verify_union_variant::<::flatbuffers::ForwardsUOffset<StateUpdate>>("ClientPayload::StateUpdate", pos),
           ClientPayload::LeaveWorld => v.verify_union_variant::<::flatbuffers::ForwardsUOffset<LeaveWorld>>("ClientPayload::LeaveWorld", pos),
+          ClientPayload::ObjectStateChange => v.verify_union_variant::<::flatbuffers::ForwardsUOffset<ObjectStateChange>>("ClientPayload::ObjectStateChange", pos),
           _ => Ok(()),
         }
      })?
@@ -1408,6 +1566,13 @@ impl ::core::fmt::Debug for ClientMessage<'_> {
             ds.field("payload", &"InvalidFlatbuffer: Union discriminant does not match value.")
           }
         },
+        ClientPayload::ObjectStateChange => {
+          if let Some(x) = self.payload_as_object_state_change() {
+            ds.field("payload", &x)
+          } else {
+            ds.field("payload", &"InvalidFlatbuffer: Union discriminant does not match value.")
+          }
+        },
         _ => {
           let x: Option<()> = None;
           ds.field("payload", &x)
@@ -1439,6 +1604,7 @@ impl<'a> ServerHandshake<'a> {
   pub const VT_SERVER_VERSION: ::flatbuffers::VOffsetT = 6;
   pub const VT_ACCEPTED: ::flatbuffers::VOffsetT = 8;
   pub const VT_REJECT_REASON: ::flatbuffers::VOffsetT = 10;
+  pub const VT_PLAYER_NODE_ID: ::flatbuffers::VOffsetT = 12;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -1450,6 +1616,7 @@ impl<'a> ServerHandshake<'a> {
     args: &'args ServerHandshakeArgs<'args>
   ) -> ::flatbuffers::WIPOffset<ServerHandshake<'bldr>> {
     let mut builder = ServerHandshakeBuilder::new(_fbb);
+    builder.add_player_node_id(args.player_node_id);
     if let Some(x) = args.reject_reason { builder.add_reject_reason(x); }
     if let Some(x) = args.server_version { builder.add_server_version(x); }
     builder.add_protocol_version(args.protocol_version);
@@ -1486,6 +1653,13 @@ impl<'a> ServerHandshake<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(ServerHandshake::VT_REJECT_REASON, None)}
   }
+  #[inline]
+  pub fn player_node_id(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(ServerHandshake::VT_PLAYER_NODE_ID, Some(0)).unwrap()}
+  }
 }
 
 impl ::flatbuffers::Verifiable for ServerHandshake<'_> {
@@ -1498,6 +1672,7 @@ impl ::flatbuffers::Verifiable for ServerHandshake<'_> {
      .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("server_version", Self::VT_SERVER_VERSION, false)?
      .visit_field::<bool>("accepted", Self::VT_ACCEPTED, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("reject_reason", Self::VT_REJECT_REASON, false)?
+     .visit_field::<u32>("player_node_id", Self::VT_PLAYER_NODE_ID, false)?
      .finish();
     Ok(())
   }
@@ -1507,6 +1682,7 @@ pub struct ServerHandshakeArgs<'a> {
     pub server_version: Option<::flatbuffers::WIPOffset<&'a str>>,
     pub accepted: bool,
     pub reject_reason: Option<::flatbuffers::WIPOffset<&'a str>>,
+    pub player_node_id: u32,
 }
 impl<'a> Default for ServerHandshakeArgs<'a> {
   #[inline]
@@ -1516,6 +1692,7 @@ impl<'a> Default for ServerHandshakeArgs<'a> {
       server_version: None,
       accepted: false,
       reject_reason: None,
+      player_node_id: 0,
     }
   }
 }
@@ -1542,6 +1719,10 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> ServerHandshakeBuilder<'a, 'b
     self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(ServerHandshake::VT_REJECT_REASON, reject_reason);
   }
   #[inline]
+  pub fn add_player_node_id(&mut self, player_node_id: u32) {
+    self.fbb_.push_slot::<u32>(ServerHandshake::VT_PLAYER_NODE_ID, player_node_id, 0);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> ServerHandshakeBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     ServerHandshakeBuilder {
@@ -1563,6 +1744,7 @@ impl ::core::fmt::Debug for ServerHandshake<'_> {
       ds.field("server_version", &self.server_version());
       ds.field("accepted", &self.accepted());
       ds.field("reject_reason", &self.reject_reason());
+      ds.field("player_node_id", &self.player_node_id());
       ds.finish()
   }
 }
@@ -2306,6 +2488,156 @@ impl ::core::fmt::Debug for StateBroadcast<'_> {
       ds.finish()
   }
 }
+pub enum ObjectStateBroadcastOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+/// Server broadcast of a discrete object state change to all other clients in the world.
+/// Clients apply this by calling the equivalent of object.setState(key, value) locally.
+/// Clients skip broadcasts where source_client_id matches their own client ID.
+pub struct ObjectStateBroadcast<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for ObjectStateBroadcast<'a> {
+  type Inner = ObjectStateBroadcast<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> ObjectStateBroadcast<'a> {
+  pub const VT_NODE_ID: ::flatbuffers::VOffsetT = 4;
+  pub const VT_KEY: ::flatbuffers::VOffsetT = 6;
+  pub const VT_VALUE: ::flatbuffers::VOffsetT = 8;
+  pub const VT_SOURCE_CLIENT_ID: ::flatbuffers::VOffsetT = 10;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    ObjectStateBroadcast { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args ObjectStateBroadcastArgs<'args>
+  ) -> ::flatbuffers::WIPOffset<ObjectStateBroadcast<'bldr>> {
+    let mut builder = ObjectStateBroadcastBuilder::new(_fbb);
+    builder.add_source_client_id(args.source_client_id);
+    if let Some(x) = args.value { builder.add_value(x); }
+    if let Some(x) = args.key { builder.add_key(x); }
+    builder.add_node_id(args.node_id);
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn node_id(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(ObjectStateBroadcast::VT_NODE_ID, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn key(&self) -> Option<&'a str> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(ObjectStateBroadcast::VT_KEY, None)}
+  }
+  #[inline]
+  pub fn value(&self) -> Option<&'a str> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(ObjectStateBroadcast::VT_VALUE, None)}
+  }
+  #[inline]
+  pub fn source_client_id(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(ObjectStateBroadcast::VT_SOURCE_CLIENT_ID, Some(0)).unwrap()}
+  }
+}
+
+impl ::flatbuffers::Verifiable for ObjectStateBroadcast<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<u32>("node_id", Self::VT_NODE_ID, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("key", Self::VT_KEY, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("value", Self::VT_VALUE, false)?
+     .visit_field::<u32>("source_client_id", Self::VT_SOURCE_CLIENT_ID, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct ObjectStateBroadcastArgs<'a> {
+    pub node_id: u32,
+    pub key: Option<::flatbuffers::WIPOffset<&'a str>>,
+    pub value: Option<::flatbuffers::WIPOffset<&'a str>>,
+    pub source_client_id: u32,
+}
+impl<'a> Default for ObjectStateBroadcastArgs<'a> {
+  #[inline]
+  fn default() -> Self {
+    ObjectStateBroadcastArgs {
+      node_id: 0,
+      key: None,
+      value: None,
+      source_client_id: 0,
+    }
+  }
+}
+
+pub struct ObjectStateBroadcastBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> ObjectStateBroadcastBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_node_id(&mut self, node_id: u32) {
+    self.fbb_.push_slot::<u32>(ObjectStateBroadcast::VT_NODE_ID, node_id, 0);
+  }
+  #[inline]
+  pub fn add_key(&mut self, key: ::flatbuffers::WIPOffset<&'b  str>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(ObjectStateBroadcast::VT_KEY, key);
+  }
+  #[inline]
+  pub fn add_value(&mut self, value: ::flatbuffers::WIPOffset<&'b  str>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(ObjectStateBroadcast::VT_VALUE, value);
+  }
+  #[inline]
+  pub fn add_source_client_id(&mut self, source_client_id: u32) {
+    self.fbb_.push_slot::<u32>(ObjectStateBroadcast::VT_SOURCE_CLIENT_ID, source_client_id, 0);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> ObjectStateBroadcastBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    ObjectStateBroadcastBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<ObjectStateBroadcast<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for ObjectStateBroadcast<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("ObjectStateBroadcast");
+      ds.field("node_id", &self.node_id());
+      ds.field("key", &self.key());
+      ds.field("value", &self.value());
+      ds.field("source_client_id", &self.source_client_id());
+      ds.finish()
+  }
+}
 pub enum RtkCorrectionOffset {}
 #[derive(Copy, Clone, PartialEq)]
 
@@ -2694,6 +3026,21 @@ impl<'a> ServerMessage<'a> {
     }
   }
 
+  #[inline]
+  #[allow(non_snake_case)]
+  pub fn payload_as_object_state_broadcast(&self) -> Option<ObjectStateBroadcast<'a>> {
+    if self.payload_type() == ServerPayload::ObjectStateBroadcast {
+      self.payload().map(|t| {
+       // Safety:
+       // Created from a valid Table for this object
+       // Which contains a valid union in this slot
+       unsafe { ObjectStateBroadcast::init_from_table(t) }
+     })
+    } else {
+      None
+    }
+  }
+
 }
 
 impl ::flatbuffers::Verifiable for ServerMessage<'_> {
@@ -2710,6 +3057,7 @@ impl ::flatbuffers::Verifiable for ServerMessage<'_> {
           ServerPayload::StateBroadcast => v.verify_union_variant::<::flatbuffers::ForwardsUOffset<StateBroadcast>>("ServerPayload::StateBroadcast", pos),
           ServerPayload::RtkCorrection => v.verify_union_variant::<::flatbuffers::ForwardsUOffset<RtkCorrection>>("ServerPayload::RtkCorrection", pos),
           ServerPayload::ServerError => v.verify_union_variant::<::flatbuffers::ForwardsUOffset<ServerError>>("ServerPayload::ServerError", pos),
+          ServerPayload::ObjectStateBroadcast => v.verify_union_variant::<::flatbuffers::ForwardsUOffset<ObjectStateBroadcast>>("ServerPayload::ObjectStateBroadcast", pos),
           _ => Ok(()),
         }
      })?
@@ -2815,6 +3163,13 @@ impl ::core::fmt::Debug for ServerMessage<'_> {
         },
         ServerPayload::ServerError => {
           if let Some(x) = self.payload_as_server_error() {
+            ds.field("payload", &x)
+          } else {
+            ds.field("payload", &"InvalidFlatbuffer: Union discriminant does not match value.")
+          }
+        },
+        ServerPayload::ObjectStateBroadcast => {
+          if let Some(x) = self.payload_as_object_state_broadcast() {
             ds.field("payload", &x)
           } else {
             ds.field("payload", &"InvalidFlatbuffer: Union discriminant does not match value.")
