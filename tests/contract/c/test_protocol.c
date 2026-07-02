@@ -11,14 +11,18 @@
  *   golden                   Golden file regression tests only
  *   cross-write <dir>        Write cross-test binaries to <dir>
  *   cross-read-rust <dir>    Read and verify Rust-generated binaries from <dir>
+ *   golden-write <dir>       Regenerate golden binaries into <dir> (see
+ *                            scripts/regenerate-golden.sh for when this is
+ *                            legitimate)
  *
  * Environment:
  *   GOLDEN_DIR  Path to golden binary directory (default: ../../golden)
  *
- * NOTE: Schema drift — the pre-generated C headers in THerD/src/protocol/generated/
- * are from schema v1.1.0 (adds ObjectStateChange, ObjectStateBroadcast, player_node_id)
- * while the canonical schema is v1.0.0. Union type indices for the first 4 client
- * payload types are identical; these tests only exercise those types.
+ * Schema: v1.1.0 (canonical schema/therd_protocol.fbs). Covers the v1.0.0
+ * message set plus the v1.1.0 additions: ObjectStateChange (ClientPayload),
+ * ObjectStateBroadcast (ServerPayload), and ServerHandshake.player_node_id.
+ * The v1.0.0 golden files must keep passing — v1.1.0 is a backward-compatible
+ * minor revision.
  */
 
 #include <stdio.h>
@@ -286,6 +290,195 @@ static void test_gps_position_in_world_metadata(void) {
 
     flatcc_builder_aligned_free(buf);
     printf("PASS: test_gps_position_in_world_metadata\n");
+}
+
+/* ============================================================================
+ * Round-trip tests — v1.1.0 types
+ * ========================================================================== */
+
+static void test_server_handshake_player_node_id(void) {
+    flatcc_builder_t builder;
+    flatcc_builder_init(&builder);
+
+    flatbuffers_string_ref_t sv =
+        flatcc_builder_create_string_str(&builder, "test-server/1.0.0");
+    /* Manual start/add/end: omit the optional reject_reason (see the
+     * WorldMetadata note above about _create() and null refs). */
+    THerD_Protocol_ServerHandshake_start(&builder);
+    THerD_Protocol_ServerHandshake_protocol_version_add(&builder, 1);
+    THerD_Protocol_ServerHandshake_server_version_add(&builder, sv);
+    THerD_Protocol_ServerHandshake_accepted_add(&builder, 1);
+    THerD_Protocol_ServerHandshake_player_node_id_add(&builder, 42);
+    THerD_Protocol_ServerHandshake_ref_t hs =
+        THerD_Protocol_ServerHandshake_end(&builder);
+    assert(hs != 0);
+    THerD_Protocol_ServerMessage_create_as_root(
+        &builder,
+        THerD_Protocol_ServerPayload_as_ServerHandshake(hs),
+        0, 0.0
+    );
+
+    size_t size;
+    void *buf = flatcc_builder_finalize_aligned_buffer(&builder, &size);
+    flatcc_builder_clear(&builder);
+    assert(buf != NULL);
+
+    THerD_Protocol_ServerMessage_table_t smsg =
+        THerD_Protocol_ServerMessage_as_root(buf);
+    assert(smsg != NULL);
+
+    THerD_Protocol_ServerPayload_union_type_t stype =
+        THerD_Protocol_ServerMessage_payload_type(smsg);
+    if (stype != THerD_Protocol_ServerPayload_ServerHandshake) {
+        fprintf(stderr, "FAIL: test_server_handshake_player_node_id: wrong type %d\n",
+                stype);
+        exit(1);
+    }
+
+    THerD_Protocol_ServerHandshake_table_t parsed_hs =
+        THerD_Protocol_ServerMessage_payload(smsg);
+    assert(parsed_hs != NULL);
+    assert(THerD_Protocol_ServerHandshake_protocol_version(parsed_hs) == 1);
+    assert(THerD_Protocol_ServerHandshake_accepted(parsed_hs) == 1);
+
+    uint32_t pnid = THerD_Protocol_ServerHandshake_player_node_id(parsed_hs);
+    if (pnid != 42) {
+        fprintf(stderr, "FAIL: test_server_handshake_player_node_id: "
+                "player_node_id=%u (expected 42)\n", pnid);
+        exit(1);
+    }
+
+    const char *sv_parsed =
+        THerD_Protocol_ServerHandshake_server_version(parsed_hs);
+    if (!sv_parsed || strcmp(sv_parsed, "test-server/1.0.0") != 0) {
+        fprintf(stderr, "FAIL: test_server_handshake_player_node_id: "
+                "server_version='%s'\n", sv_parsed ? sv_parsed : "(null)");
+        exit(1);
+    }
+
+    flatcc_builder_aligned_free(buf);
+    printf("PASS: test_server_handshake_player_node_id\n");
+}
+
+static void test_object_state_change_roundtrip(void) {
+    flatcc_builder_t builder;
+    flatcc_builder_init(&builder);
+
+    THerD_Protocol_ObjectStateChange_start(&builder);
+    THerD_Protocol_ObjectStateChange_node_id_add(&builder, 7);
+    THerD_Protocol_ObjectStateChange_key_create_str(&builder, "color");
+    THerD_Protocol_ObjectStateChange_value_create_str(&builder, "\"red\"");
+    THerD_Protocol_ObjectStateChange_ref_t osc =
+        THerD_Protocol_ObjectStateChange_end(&builder);
+    assert(osc != 0);
+    THerD_Protocol_ClientMessage_create_as_root(
+        &builder,
+        THerD_Protocol_ClientPayload_as_ObjectStateChange(osc),
+        11, 0.0
+    );
+
+    size_t size;
+    void *buf = flatcc_builder_finalize_aligned_buffer(&builder, &size);
+    flatcc_builder_clear(&builder);
+    assert(buf != NULL);
+
+    THerD_Protocol_ClientMessage_table_t msg =
+        THerD_Protocol_ClientMessage_as_root(buf);
+    assert(msg != NULL);
+    assert(THerD_Protocol_ClientMessage_sequence(msg) == 11);
+
+    THerD_Protocol_ClientPayload_union_type_t ptype =
+        THerD_Protocol_ClientMessage_payload_type(msg);
+    if (ptype != THerD_Protocol_ClientPayload_ObjectStateChange) {
+        fprintf(stderr, "FAIL: test_object_state_change_roundtrip: wrong type %d\n",
+                ptype);
+        exit(1);
+    }
+
+    THerD_Protocol_ObjectStateChange_table_t parsed =
+        THerD_Protocol_ClientMessage_payload(msg);
+    assert(parsed != NULL);
+    assert(THerD_Protocol_ObjectStateChange_node_id(parsed) == 7);
+
+    const char *key = THerD_Protocol_ObjectStateChange_key(parsed);
+    if (!key || strcmp(key, "color") != 0) {
+        fprintf(stderr, "FAIL: test_object_state_change_roundtrip: key='%s'\n",
+                key ? key : "(null)");
+        exit(1);
+    }
+    const char *value = THerD_Protocol_ObjectStateChange_value(parsed);
+    if (!value || strcmp(value, "\"red\"") != 0) {
+        fprintf(stderr, "FAIL: test_object_state_change_roundtrip: value='%s'\n",
+                value ? value : "(null)");
+        exit(1);
+    }
+
+    flatcc_builder_aligned_free(buf);
+    printf("PASS: test_object_state_change_roundtrip\n");
+}
+
+static void test_object_state_broadcast_roundtrip(void) {
+    flatcc_builder_t builder;
+    flatcc_builder_init(&builder);
+
+    THerD_Protocol_ObjectStateBroadcast_start(&builder);
+    THerD_Protocol_ObjectStateBroadcast_node_id_add(&builder, 7);
+    THerD_Protocol_ObjectStateBroadcast_key_create_str(&builder, "color");
+    THerD_Protocol_ObjectStateBroadcast_value_create_str(&builder, "\"red\"");
+    THerD_Protocol_ObjectStateBroadcast_source_client_id_add(&builder, 1000);
+    THerD_Protocol_ObjectStateBroadcast_ref_t osb =
+        THerD_Protocol_ObjectStateBroadcast_end(&builder);
+    assert(osb != 0);
+    THerD_Protocol_ServerMessage_create_as_root(
+        &builder,
+        THerD_Protocol_ServerPayload_as_ObjectStateBroadcast(osb),
+        0, 0.0
+    );
+
+    size_t size;
+    void *buf = flatcc_builder_finalize_aligned_buffer(&builder, &size);
+    flatcc_builder_clear(&builder);
+    assert(buf != NULL);
+
+    THerD_Protocol_ServerMessage_table_t smsg =
+        THerD_Protocol_ServerMessage_as_root(buf);
+    assert(smsg != NULL);
+
+    THerD_Protocol_ServerPayload_union_type_t stype =
+        THerD_Protocol_ServerMessage_payload_type(smsg);
+    if (stype != THerD_Protocol_ServerPayload_ObjectStateBroadcast) {
+        fprintf(stderr, "FAIL: test_object_state_broadcast_roundtrip: wrong type %d\n",
+                stype);
+        exit(1);
+    }
+
+    THerD_Protocol_ObjectStateBroadcast_table_t parsed =
+        THerD_Protocol_ServerMessage_payload(smsg);
+    assert(parsed != NULL);
+    assert(THerD_Protocol_ObjectStateBroadcast_node_id(parsed) == 7);
+
+    const char *key = THerD_Protocol_ObjectStateBroadcast_key(parsed);
+    if (!key || strcmp(key, "color") != 0) {
+        fprintf(stderr, "FAIL: test_object_state_broadcast_roundtrip: key='%s'\n",
+                key ? key : "(null)");
+        exit(1);
+    }
+    const char *value = THerD_Protocol_ObjectStateBroadcast_value(parsed);
+    if (!value || strcmp(value, "\"red\"") != 0) {
+        fprintf(stderr, "FAIL: test_object_state_broadcast_roundtrip: value='%s'\n",
+                value ? value : "(null)");
+        exit(1);
+    }
+
+    uint32_t scid = THerD_Protocol_ObjectStateBroadcast_source_client_id(parsed);
+    if (scid != 1000) {
+        fprintf(stderr, "FAIL: test_object_state_broadcast_roundtrip: "
+                "source_client_id=%u (expected 1000)\n", scid);
+        exit(1);
+    }
+
+    flatcc_builder_aligned_free(buf);
+    printf("PASS: test_object_state_broadcast_roundtrip\n");
 }
 
 /* ============================================================================
@@ -578,6 +771,191 @@ static void read_rust_golden_state_update(const char *dir) {
 }
 
 /* ============================================================================
+ * Golden / cross readers — v1.1.0 types
+ *
+ * Fixed pinned values (see scripts/regenerate-golden.sh):
+ *   server_handshake_v1_1.bin       protocol_version=1,
+ *                                   server_version="THerD-Server/0.1.0",
+ *                                   accepted=true, player_node_id=42
+ *   object_state_change_v1_1.bin    node_id=7, key="color", value="\"red\""
+ *   object_state_broadcast_v1_1.bin node_id=7, key="color", value="\"red\"",
+ *                                   source_client_id=1000
+ * ========================================================================== */
+
+static void verify_server_handshake_v1_1(const char *path) {
+    size_t size;
+    void *buf = read_file(path, &size);
+    if (!buf) {
+        fprintf(stderr, "FAIL: verify_server_handshake_v1_1: cannot read %s\n", path);
+        exit(1);
+    }
+
+    THerD_Protocol_ServerMessage_table_t smsg =
+        THerD_Protocol_ServerMessage_as_root(buf);
+    if (!smsg) {
+        fprintf(stderr, "FAIL: verify_server_handshake_v1_1: parse error %s\n", path);
+        free(buf); exit(1);
+    }
+
+    THerD_Protocol_ServerPayload_union_type_t stype =
+        THerD_Protocol_ServerMessage_payload_type(smsg);
+    if (stype != THerD_Protocol_ServerPayload_ServerHandshake) {
+        fprintf(stderr, "FAIL: verify_server_handshake_v1_1: wrong type %d\n", stype);
+        free(buf); exit(1);
+    }
+
+    THerD_Protocol_ServerHandshake_table_t hs =
+        THerD_Protocol_ServerMessage_payload(smsg);
+    assert(hs != NULL);
+
+    if (THerD_Protocol_ServerHandshake_protocol_version(hs) != 1 ||
+        THerD_Protocol_ServerHandshake_accepted(hs) != 1) {
+        fprintf(stderr, "FAIL: verify_server_handshake_v1_1: pv/accepted mismatch\n");
+        free(buf); exit(1);
+    }
+
+    uint32_t pnid = THerD_Protocol_ServerHandshake_player_node_id(hs);
+    if (pnid != 42) {
+        fprintf(stderr, "FAIL: verify_server_handshake_v1_1: player_node_id=%u "
+                "(expected 42)\n", pnid);
+        free(buf); exit(1);
+    }
+
+    free(buf);
+    printf("PASS: verify_server_handshake_v1_1 (%s, player_node_id=%u)\n", path, pnid);
+}
+
+static void verify_object_state_change_v1_1(const char *path) {
+    size_t size;
+    void *buf = read_file(path, &size);
+    if (!buf) {
+        fprintf(stderr, "FAIL: verify_object_state_change_v1_1: cannot read %s\n", path);
+        exit(1);
+    }
+
+    THerD_Protocol_ClientMessage_table_t msg =
+        THerD_Protocol_ClientMessage_as_root(buf);
+    if (!msg) {
+        fprintf(stderr, "FAIL: verify_object_state_change_v1_1: parse error %s\n", path);
+        free(buf); exit(1);
+    }
+
+    THerD_Protocol_ClientPayload_union_type_t ptype =
+        THerD_Protocol_ClientMessage_payload_type(msg);
+    if (ptype != THerD_Protocol_ClientPayload_ObjectStateChange) {
+        fprintf(stderr, "FAIL: verify_object_state_change_v1_1: wrong type %d\n", ptype);
+        free(buf); exit(1);
+    }
+
+    THerD_Protocol_ObjectStateChange_table_t osc =
+        THerD_Protocol_ClientMessage_payload(msg);
+    assert(osc != NULL);
+
+    if (THerD_Protocol_ObjectStateChange_node_id(osc) != 7) {
+        fprintf(stderr, "FAIL: verify_object_state_change_v1_1: node_id=%u\n",
+                THerD_Protocol_ObjectStateChange_node_id(osc));
+        free(buf); exit(1);
+    }
+    const char *key = THerD_Protocol_ObjectStateChange_key(osc);
+    const char *value = THerD_Protocol_ObjectStateChange_value(osc);
+    if (!key || strcmp(key, "color") != 0 ||
+        !value || strcmp(value, "\"red\"") != 0) {
+        fprintf(stderr, "FAIL: verify_object_state_change_v1_1: key='%s' value='%s'\n",
+                key ? key : "(null)", value ? value : "(null)");
+        free(buf); exit(1);
+    }
+
+    free(buf);
+    printf("PASS: verify_object_state_change_v1_1 (%s)\n", path);
+}
+
+static void verify_object_state_broadcast_v1_1(const char *path) {
+    size_t size;
+    void *buf = read_file(path, &size);
+    if (!buf) {
+        fprintf(stderr, "FAIL: verify_object_state_broadcast_v1_1: cannot read %s\n",
+                path);
+        exit(1);
+    }
+
+    THerD_Protocol_ServerMessage_table_t smsg =
+        THerD_Protocol_ServerMessage_as_root(buf);
+    if (!smsg) {
+        fprintf(stderr, "FAIL: verify_object_state_broadcast_v1_1: parse error %s\n",
+                path);
+        free(buf); exit(1);
+    }
+
+    THerD_Protocol_ServerPayload_union_type_t stype =
+        THerD_Protocol_ServerMessage_payload_type(smsg);
+    if (stype != THerD_Protocol_ServerPayload_ObjectStateBroadcast) {
+        fprintf(stderr, "FAIL: verify_object_state_broadcast_v1_1: wrong type %d\n",
+                stype);
+        free(buf); exit(1);
+    }
+
+    THerD_Protocol_ObjectStateBroadcast_table_t osb =
+        THerD_Protocol_ServerMessage_payload(smsg);
+    assert(osb != NULL);
+
+    if (THerD_Protocol_ObjectStateBroadcast_node_id(osb) != 7) {
+        fprintf(stderr, "FAIL: verify_object_state_broadcast_v1_1: node_id=%u\n",
+                THerD_Protocol_ObjectStateBroadcast_node_id(osb));
+        free(buf); exit(1);
+    }
+    const char *key = THerD_Protocol_ObjectStateBroadcast_key(osb);
+    const char *value = THerD_Protocol_ObjectStateBroadcast_value(osb);
+    if (!key || strcmp(key, "color") != 0 ||
+        !value || strcmp(value, "\"red\"") != 0) {
+        fprintf(stderr, "FAIL: verify_object_state_broadcast_v1_1: key='%s' value='%s'\n",
+                key ? key : "(null)", value ? value : "(null)");
+        free(buf); exit(1);
+    }
+    uint32_t scid = THerD_Protocol_ObjectStateBroadcast_source_client_id(osb);
+    if (scid != 1000) {
+        fprintf(stderr, "FAIL: verify_object_state_broadcast_v1_1: "
+                "source_client_id=%u (expected 1000)\n", scid);
+        free(buf); exit(1);
+    }
+
+    free(buf);
+    printf("PASS: verify_object_state_broadcast_v1_1 (%s, source_client_id=%u)\n",
+           path, scid);
+}
+
+/* Golden wrappers: fixed file names inside a golden directory */
+static void test_golden_v1_1(const char *golden_dir) {
+    char path[512];
+    snprintf(path, sizeof(path), "%s/server_handshake_v1_1.bin", golden_dir);
+    verify_server_handshake_v1_1(path);
+    snprintf(path, sizeof(path), "%s/object_state_change_v1_1.bin", golden_dir);
+    verify_object_state_change_v1_1(path);
+    snprintf(path, sizeof(path), "%s/object_state_broadcast_v1_1.bin", golden_dir);
+    verify_object_state_broadcast_v1_1(path);
+}
+
+/* Cross-read wrappers: accept cross-write names or golden names */
+static void read_rust_v1_1_messages(const char *dir) {
+    char path[512];
+    if (find_file(dir, "rust_server_handshake.bin", "server_handshake_v1_1.bin",
+                  path, sizeof(path)) == 0) {
+        verify_server_handshake_v1_1(path);
+    } else {
+        fprintf(stderr, "FAIL: read_rust_v1_1_messages: no server_handshake in %s\n",
+                dir);
+        exit(1);
+    }
+    if (find_file(dir, "rust_object_state_broadcast.bin",
+                  "object_state_broadcast_v1_1.bin", path, sizeof(path)) == 0) {
+        verify_object_state_broadcast_v1_1(path);
+    } else {
+        fprintf(stderr, "FAIL: read_rust_v1_1_messages: no object_state_broadcast "
+                "in %s\n", dir);
+        exit(1);
+    }
+}
+
+/* ============================================================================
  * Cross-language write — C writes binaries for Rust to read
  * ========================================================================== */
 
@@ -638,7 +1016,211 @@ static void write_cross_test_messages(const char *outdir) {
         printf("  wrote %s\n", path);
     }
 
+    /* Write c_object_state_change.bin: node_id=7, key="color", value="\"red\"", seq=5 */
+    {
+        flatcc_builder_t builder;
+        flatcc_builder_init(&builder);
+        THerD_Protocol_ObjectStateChange_start(&builder);
+        THerD_Protocol_ObjectStateChange_node_id_add(&builder, 7);
+        THerD_Protocol_ObjectStateChange_key_create_str(&builder, "color");
+        THerD_Protocol_ObjectStateChange_value_create_str(&builder, "\"red\"");
+        THerD_Protocol_ObjectStateChange_ref_t osc =
+            THerD_Protocol_ObjectStateChange_end(&builder);
+        THerD_Protocol_ClientMessage_create_as_root(
+            &builder,
+            THerD_Protocol_ClientPayload_as_ObjectStateChange(osc),
+            5, 0.0
+        );
+        buf = flatcc_builder_finalize_aligned_buffer(&builder, &size);
+        flatcc_builder_clear(&builder);
+        assert(buf != NULL);
+
+        snprintf(path, sizeof(path), "%s/c_object_state_change.bin", outdir);
+        if (write_file(path, buf, size) != 0) {
+            flatcc_builder_aligned_free(buf);
+            exit(1);
+        }
+        flatcc_builder_aligned_free(buf);
+        printf("  wrote %s\n", path);
+    }
+
     printf("PASS: write_cross_test_messages\n");
+}
+
+/* ============================================================================
+ * Golden write — regenerate golden binaries with pinned values
+ *
+ * Invoked by scripts/regenerate-golden.sh. Writes ALL golden files (v1.0.0
+ * and v1.1.0) into <dir>. The script diffs the v1.0.0 output against the
+ * committed files and refuses to overwrite them if they differ — golden files
+ * pin the wire format and are only legitimately regenerated on an intentional
+ * wire-format change.
+ * ========================================================================== */
+
+static void write_golden_files(const char *outdir) {
+    char path[512];
+    size_t size;
+    void *buf;
+
+    /* handshake_v1.bin: pv=1, cv="THerD-Client/0.1.0", seq=0 */
+    {
+        flatcc_builder_t builder;
+        flatcc_builder_init(&builder);
+        flatbuffers_string_ref_t cv =
+            flatcc_builder_create_string_str(&builder, "THerD-Client/0.1.0");
+        THerD_Protocol_ClientHandshake_ref_t hs =
+            THerD_Protocol_ClientHandshake_create(&builder, 1, cv);
+        THerD_Protocol_ClientMessage_create_as_root(
+            &builder, THerD_Protocol_ClientPayload_as_ClientHandshake(hs), 0, 0.0);
+        buf = flatcc_builder_finalize_aligned_buffer(&builder, &size);
+        flatcc_builder_clear(&builder);
+        assert(buf != NULL);
+        snprintf(path, sizeof(path), "%s/handshake_v1.bin", outdir);
+        if (write_file(path, buf, size) != 0) exit(1);
+        flatcc_builder_aligned_free(buf);
+        printf("  wrote %s\n", path);
+    }
+
+    /* state_update_v1.bin: node_id=42, pos={1.5,2.5,3.5},
+     * rot={0,0.707,0,0.707}, flags=3, seq=0.
+     * NOTE: the committed golden stores exactly 0.707f (0x3F34FDF4 =
+     * 0.7070000171661377), not 0.7071068f — keep 0.707f for byte-identity. */
+    {
+        flatcc_builder_t builder;
+        flatcc_builder_init(&builder);
+        THerD_Protocol_Vec3_t pos = { .x = 1.5f, .y = 2.5f, .z = 3.5f };
+        THerD_Protocol_Quat_t rot = {
+            .x = 0.0f, .y = 0.707f, .z = 0.0f, .w = 0.707f
+        };
+        THerD_Protocol_StateUpdate_ref_t su =
+            THerD_Protocol_StateUpdate_create(&builder, 42, &pos, &rot, 3);
+        THerD_Protocol_ClientMessage_create_as_root(
+            &builder, THerD_Protocol_ClientPayload_as_StateUpdate(su), 0, 0.0);
+        buf = flatcc_builder_finalize_aligned_buffer(&builder, &size);
+        flatcc_builder_clear(&builder);
+        assert(buf != NULL);
+        snprintf(path, sizeof(path), "%s/state_update_v1.bin", outdir);
+        if (write_file(path, buf, size) != 0) exit(1);
+        flatcc_builder_aligned_free(buf);
+        printf("  wrote %s\n", path);
+    }
+
+    /* world_metadata_v1.bin: world_id="test-world-001", name="Test World",
+     * origin NYC {40.7128,-74.006,10.0}, version=1,
+     * asset_manifest=[{models/cube.glb, abc123def456, 1024}], seq=0 */
+    {
+        flatcc_builder_t builder;
+        flatcc_builder_init(&builder);
+        THerD_Protocol_GpsPosition_t origin = {
+            .latitude = 40.7128, .longitude = -74.006, .altitude = 10.0
+        };
+        /* Creation order matters for byte-identity with the committed golden:
+         * flatcc emits objects in reverse creation order. The committed file
+         * was built as: hash, path, AssetEntry, vec, name, world_id. */
+        flatbuffers_string_ref_t ahash =
+            flatcc_builder_create_string_str(&builder, "abc123def456");
+        flatbuffers_string_ref_t apath =
+            flatcc_builder_create_string_str(&builder, "models/cube.glb");
+        THerD_Protocol_AssetEntry_ref_t ae =
+            THerD_Protocol_AssetEntry_create(&builder, apath, ahash, 1024);
+        THerD_Protocol_AssetEntry_vec_start(&builder);
+        THerD_Protocol_AssetEntry_vec_push(&builder, ae);
+        THerD_Protocol_AssetEntry_vec_ref_t avec =
+            THerD_Protocol_AssetEntry_vec_end(&builder);
+        flatbuffers_string_ref_t wname =
+            flatcc_builder_create_string_str(&builder, "Test World");
+        flatbuffers_string_ref_t wid =
+            flatcc_builder_create_string_str(&builder, "test-world-001");
+        THerD_Protocol_WorldMetadata_start(&builder);
+        THerD_Protocol_WorldMetadata_origin_add(&builder, &origin);
+        THerD_Protocol_WorldMetadata_world_id_add(&builder, wid);
+        THerD_Protocol_WorldMetadata_name_add(&builder, wname);
+        THerD_Protocol_WorldMetadata_version_add(&builder, 1);
+        THerD_Protocol_WorldMetadata_asset_manifest_add(&builder, avec);
+        THerD_Protocol_WorldMetadata_ref_t wm =
+            THerD_Protocol_WorldMetadata_end(&builder);
+        assert(wm != 0);
+        THerD_Protocol_ServerMessage_create_as_root(
+            &builder, THerD_Protocol_ServerPayload_as_WorldMetadata(wm), 0, 0.0);
+        buf = flatcc_builder_finalize_aligned_buffer(&builder, &size);
+        flatcc_builder_clear(&builder);
+        assert(buf != NULL);
+        snprintf(path, sizeof(path), "%s/world_metadata_v1.bin", outdir);
+        if (write_file(path, buf, size) != 0) exit(1);
+        flatcc_builder_aligned_free(buf);
+        printf("  wrote %s\n", path);
+    }
+
+    /* server_handshake_v1_1.bin: pv=1, sv="THerD-Server/0.1.0", accepted,
+     * player_node_id=42, seq=0 */
+    {
+        flatcc_builder_t builder;
+        flatcc_builder_init(&builder);
+        flatbuffers_string_ref_t sv =
+            flatcc_builder_create_string_str(&builder, "THerD-Server/0.1.0");
+        THerD_Protocol_ServerHandshake_start(&builder);
+        THerD_Protocol_ServerHandshake_protocol_version_add(&builder, 1);
+        THerD_Protocol_ServerHandshake_server_version_add(&builder, sv);
+        THerD_Protocol_ServerHandshake_accepted_add(&builder, 1);
+        THerD_Protocol_ServerHandshake_player_node_id_add(&builder, 42);
+        THerD_Protocol_ServerHandshake_ref_t hs =
+            THerD_Protocol_ServerHandshake_end(&builder);
+        THerD_Protocol_ServerMessage_create_as_root(
+            &builder, THerD_Protocol_ServerPayload_as_ServerHandshake(hs), 0, 0.0);
+        buf = flatcc_builder_finalize_aligned_buffer(&builder, &size);
+        flatcc_builder_clear(&builder);
+        assert(buf != NULL);
+        snprintf(path, sizeof(path), "%s/server_handshake_v1_1.bin", outdir);
+        if (write_file(path, buf, size) != 0) exit(1);
+        flatcc_builder_aligned_free(buf);
+        printf("  wrote %s\n", path);
+    }
+
+    /* object_state_change_v1_1.bin: node_id=7, key="color", value="\"red\"", seq=0 */
+    {
+        flatcc_builder_t builder;
+        flatcc_builder_init(&builder);
+        THerD_Protocol_ObjectStateChange_start(&builder);
+        THerD_Protocol_ObjectStateChange_node_id_add(&builder, 7);
+        THerD_Protocol_ObjectStateChange_key_create_str(&builder, "color");
+        THerD_Protocol_ObjectStateChange_value_create_str(&builder, "\"red\"");
+        THerD_Protocol_ObjectStateChange_ref_t osc =
+            THerD_Protocol_ObjectStateChange_end(&builder);
+        THerD_Protocol_ClientMessage_create_as_root(
+            &builder, THerD_Protocol_ClientPayload_as_ObjectStateChange(osc), 0, 0.0);
+        buf = flatcc_builder_finalize_aligned_buffer(&builder, &size);
+        flatcc_builder_clear(&builder);
+        assert(buf != NULL);
+        snprintf(path, sizeof(path), "%s/object_state_change_v1_1.bin", outdir);
+        if (write_file(path, buf, size) != 0) exit(1);
+        flatcc_builder_aligned_free(buf);
+        printf("  wrote %s\n", path);
+    }
+
+    /* object_state_broadcast_v1_1.bin: node_id=7, key="color", value="\"red\"",
+     * source_client_id=1000, seq=0 */
+    {
+        flatcc_builder_t builder;
+        flatcc_builder_init(&builder);
+        THerD_Protocol_ObjectStateBroadcast_start(&builder);
+        THerD_Protocol_ObjectStateBroadcast_node_id_add(&builder, 7);
+        THerD_Protocol_ObjectStateBroadcast_key_create_str(&builder, "color");
+        THerD_Protocol_ObjectStateBroadcast_value_create_str(&builder, "\"red\"");
+        THerD_Protocol_ObjectStateBroadcast_source_client_id_add(&builder, 1000);
+        THerD_Protocol_ObjectStateBroadcast_ref_t osb =
+            THerD_Protocol_ObjectStateBroadcast_end(&builder);
+        THerD_Protocol_ServerMessage_create_as_root(
+            &builder, THerD_Protocol_ServerPayload_as_ObjectStateBroadcast(osb), 0, 0.0);
+        buf = flatcc_builder_finalize_aligned_buffer(&builder, &size);
+        flatcc_builder_clear(&builder);
+        assert(buf != NULL);
+        snprintf(path, sizeof(path), "%s/object_state_broadcast_v1_1.bin", outdir);
+        if (write_file(path, buf, size) != 0) exit(1);
+        flatcc_builder_aligned_free(buf);
+        printf("  wrote %s\n", path);
+    }
+
+    printf("PASS: write_golden_files\n");
 }
 
 /* ============================================================================
@@ -666,6 +1248,10 @@ int main(int argc, char *argv[]) {
         test_handshake_roundtrip();
         test_state_update_roundtrip();
         test_gps_position_in_world_metadata();
+        printf("=== Roundtrip tests (v1.1.0) ===\n");
+        test_server_handshake_player_node_id();
+        test_object_state_change_roundtrip();
+        test_object_state_broadcast_roundtrip();
 
     } else if (strcmp(mode, "golden") == 0) {
         const char *gdir = dir ? dir : golden_dir;
@@ -675,9 +1261,11 @@ int main(int argc, char *argv[]) {
         test_golden_handshake(gdir);
         test_golden_state_update(gdir);
         test_golden_world_metadata(gdir);
+        test_golden_v1_1(gdir);
         printf("=== Golden file tests (Rust format: %s) ===\n", rust_dir);
         read_rust_golden_handshake(rust_dir);
         read_rust_golden_state_update(rust_dir);
+        test_golden_v1_1(rust_dir);
 
     } else if (strcmp(mode, "cross-write") == 0) {
         if (!dir) {
@@ -695,6 +1283,15 @@ int main(int argc, char *argv[]) {
         printf("=== Cross-read: C reads Rust-generated binaries from %s ===\n", dir);
         read_rust_golden_handshake(dir);
         read_rust_golden_state_update(dir);
+        read_rust_v1_1_messages(dir);
+
+    } else if (strcmp(mode, "golden-write") == 0) {
+        if (!dir) {
+            fprintf(stderr, "ERROR: --mode golden-write requires <dir>\n");
+            return 1;
+        }
+        printf("=== Golden-write: C writes golden binaries to %s ===\n", dir);
+        write_golden_files(dir);
 
     } else {
         /* Default: roundtrip + golden */
@@ -704,13 +1301,19 @@ int main(int argc, char *argv[]) {
         test_handshake_roundtrip();
         test_state_update_roundtrip();
         test_gps_position_in_world_metadata();
+        printf("=== Roundtrip tests (v1.1.0) ===\n");
+        test_server_handshake_player_node_id();
+        test_object_state_change_roundtrip();
+        test_object_state_broadcast_roundtrip();
         printf("=== Golden file tests (C format: %s) ===\n", golden_dir);
         test_golden_handshake(golden_dir);
         test_golden_state_update(golden_dir);
         test_golden_world_metadata(golden_dir);
+        test_golden_v1_1(golden_dir);
         printf("=== Golden file tests (Rust format: %s) ===\n", rust_dir);
         read_rust_golden_handshake(rust_dir);
         read_rust_golden_state_update(rust_dir);
+        test_golden_v1_1(rust_dir);
     }
 
     printf("PASS: all tests\n");
