@@ -62,17 +62,19 @@ union ClientPayload {
   ClientHandshake,
   JoinWorld,
   StateUpdate,
-  LeaveWorld
+  LeaveWorld,
+  ObjectStateChange     // v1.1.0: discrete script state change (setState)
 }
 
 // Server → Client (union name: ServerPayload)
 union ServerPayload {
-  ServerHandshake,
+  ServerHandshake,      // v1.1.0: adds player_node_id (server-assigned player node, 0 = none)
   WorldMetadata,
   WorldStateSnapshot,
   StateBroadcast,
   RtkCorrection,
-  ServerError
+  ServerError,
+  ObjectStateBroadcast  // v1.1.0: server relays ObjectStateChange to other clients
 }
 ```
 
@@ -112,7 +114,7 @@ Command::new("flatc")
 - **Minor** - New features (add optional field, new message type)
 - **Patch** - Documentation only (no code changes)
 
-**Current version:** v1.0.0 (embedded in handshake messages)
+**Current version:** v1.1.0 (embedded in handshake messages)
 
 **Version enforcement:**
 - Major version mismatch → server disconnects client with error
@@ -168,12 +170,13 @@ Run all tests:
 **When adding optional field:**
 ```flatbuffers
 table ClientHandshake {
+  protocol_version: uint32;
   client_version: string;
-  client_id: string;
-  world_request: string;
-  new_field: int = 0;  // Optional with default
+  new_field: int = 0;  // Optional with default — append only
 }
 ```
+(Real v1.1.0 example: `ServerHandshake.player_node_id: uint32` was appended
+this way — old clients read 0, new clients get their assigned player node.)
 - Minor version bump (backward compatible)
 - Old clients: omit field (defaults to 0)
 - New clients: can use field
@@ -181,11 +184,13 @@ table ClientHandshake {
 
 **When adding new message type:**
 ```flatbuffers
-union ClientMessage {
+union ClientPayload {
   ClientHandshake,
-  ClientStateUpdate,
-  RtkRequest,
-  NewMessageType  // New optional message
+  JoinWorld,
+  StateUpdate,
+  LeaveWorld,
+  ObjectStateChange,
+  NewMessageType  // New optional message — append only, never reorder
 }
 ```
 - Minor version bump (backward compatible)

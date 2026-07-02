@@ -27,8 +27,9 @@
 ## Key Responsibilities
 
 - **Protocol Definition:** Binary message formats
-  - ClientMessage union (Handshake, StateUpdate, RtkRequest)
-  - ServerMessage union (Handshake, StateUpdate, RtkCorrection)
+  - ClientPayload union (ClientHandshake, JoinWorld, StateUpdate, LeaveWorld, ObjectStateChange)
+  - ServerPayload union (ServerHandshake, WorldMetadata, WorldStateSnapshot, StateBroadcast, RtkCorrection, ServerError, ObjectStateBroadcast)
+  - Envelope tables (ClientMessage, ServerMessage) wrapping the unions
   - Primitive types (Vec3, Quat, GpsPosition)
 
 - **World Package Schema:** manifest.json structure
@@ -101,7 +102,7 @@ struct GpsPosition {
   latitude: double;
   longitude: double;
   altitude: double;
-  // No accuracy field — accuracy is not in the v1.0.0 schema
+  // No accuracy field — accuracy is not in the protocol schema (v1.0.0 or v1.1.0)
 }
 
 // Client → Server messages (union name: ClientPayload)
@@ -109,17 +110,19 @@ union ClientPayload {
   ClientHandshake,
   JoinWorld,
   StateUpdate,
-  LeaveWorld
+  LeaveWorld,
+  ObjectStateChange     // v1.1.0: discrete script state change (setState)
 }
 
 // Server → Client messages (union name: ServerPayload)
 union ServerPayload {
-  ServerHandshake,
+  ServerHandshake,      // v1.1.0: adds player_node_id (0 = no player node)
   WorldMetadata,
   WorldStateSnapshot,
   StateBroadcast,
   RtkCorrection,
-  ServerError
+  ServerError,
+  ObjectStateBroadcast  // v1.1.0: server relays ObjectStateChange to other clients
 }
 ```
 
@@ -180,7 +183,7 @@ union ServerPayload {
 - **Minor:** New features (add optional field, new message type)
 - **Patch:** Documentation, comments, no code changes
 
-**Current Version:** v1.0.0
+**Current Version:** v1.1.0 (adds ServerHandshake.player_node_id, ObjectStateChange, ObjectStateBroadcast — non-breaking minor additions; archived at docs/versions/v1.1.0/)
 
 **Breaking Change Process:**
 1. Increment major version in schema

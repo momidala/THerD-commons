@@ -1,0 +1,194 @@
+/**
+ * THerD Platform - Client-Server Protocol Schema
+ *
+ * This FlatBuffers schema defines all message types for communication between
+ * THerD clients (C) and THerD-Server (Rust).
+ *
+ * Wire format: FlatBuffers binary
+ * Transport: WebSocket for real-time messages, HTTP for asset transfer
+ * Version: 1.1.0
+ */
+
+namespace THerD.Protocol;
+
+file_identifier "THRD";
+file_extension "thrd";
+
+// =============================================================================
+// Shared Types (structs for fixed-layout, zero-copy)
+// =============================================================================
+
+/// 3D vector matching therd_vec3 (f32 x,y,z)
+struct Vec3 {
+  x: float;
+  y: float;
+  z: float;
+}
+
+/// Quaternion matching therd_quat (f32 x,y,z,w)
+struct Quat {
+  x: float;
+  y: float;
+  z: float;
+  w: float;
+}
+
+/// GPS position matching therd_gps_position coordinate triple (f64 lat,lon,alt)
+/// Note: The full C struct has additional fields (timestamp, accuracy, etc.)
+/// but protocol only needs the coordinate triple for world origin and spatial data.
+struct GpsPosition {
+  latitude: double;
+  longitude: double;
+  altitude: double;
+}
+
+// =============================================================================
+// Client-to-Server Messages
+// =============================================================================
+
+/// Initial handshake from client to server
+table ClientHandshake {
+  protocol_version: uint32;
+  client_version: string;
+}
+
+/// Client requests to join a specific world
+table JoinWorld {
+  world_id: string;
+}
+
+/// Client sends state update for a scene node
+table StateUpdate {
+  node_id: uint32;
+  position: Vec3;
+  rotation: Quat;
+  changed_flags: ubyte;  // Bitmask: 1=position, 2=rotation, 4=scale
+}
+
+/// Client signals clean disconnect from world
+table LeaveWorld {
+  // Empty table - presence signals intent
+}
+
+/// Client sends a discrete script state change for a shared object (multiuser worlds only).
+/// Sent when a Gravity script calls object.setState(key, value).
+/// value is JSON-encoded (string, number, boolean, or null).
+/// Server broadcasts as ObjectStateBroadcast to all other clients.
+table ObjectStateChange {
+  node_id: uint32;
+  key: string;
+  value: string;
+}
+
+/// Union of all client message types
+union ClientPayload {
+  ClientHandshake,
+  JoinWorld,
+  StateUpdate,
+  LeaveWorld,
+  ObjectStateChange
+}
+
+/// Client message envelope (WebSocket binary frame contains one of these)
+table ClientMessage {
+  payload: ClientPayload;
+  sequence: uint32;
+  timestamp: double;
+}
+
+root_type ClientMessage;
+
+// =============================================================================
+// Server-to-Client Messages
+// =============================================================================
+
+/// Server handshake response
+table ServerHandshake {
+  protocol_version: uint32;
+  server_version: string;
+  accepted: bool;
+  reject_reason: string;
+  player_node_id: uint32;  // Server-assigned node ID for this client's player. 0 = no player node.
+}
+
+/// Asset manifest entry
+table AssetEntry {
+  path: string;
+  hash: string;           // SHA-256 for cache validation
+  size: uint64;
+}
+
+/// World metadata sent after successful join
+table WorldMetadata {
+  world_id: string;
+  name: string;
+  origin: GpsPosition;    // Artist-specified world origin (maps to local [0,0,0])
+  version: uint32;
+  asset_manifest: [AssetEntry];
+}
+
+/// Scene node state
+table NodeState {
+  node_id: uint32;
+  name: string;
+  node_type: ubyte;
+  position: Vec3;
+  rotation: Quat;
+  scale: Vec3;
+  visible: bool;
+  parent_id: uint32;
+}
+
+/// Full world state snapshot (initial load or reconnection)
+table WorldStateSnapshot {
+  nodes: [NodeState];
+  timestamp: double;
+}
+
+/// State update broadcast from server to all clients
+table StateBroadcast {
+  updates: [StateUpdate];
+  source_client_id: uint32;
+}
+
+/// Server broadcast of a discrete object state change to all other clients in the world.
+/// Clients apply this by calling the equivalent of object.setState(key, value) locally.
+/// Clients skip broadcasts where source_client_id matches their own client ID.
+table ObjectStateBroadcast {
+  node_id: uint32;
+  key: string;
+  value: string;
+  source_client_id: uint32;
+}
+
+/// RTK correction relay (opaque RTCM3 binary passthrough)
+table RtkCorrection {
+  rtcm_data: [ubyte];    // Raw RTCM3 binary frame
+  timestamp: double;
+}
+
+/// Server error message
+table ServerError {
+  code: uint32;
+  message: string;
+}
+
+/// Union of all server message types
+union ServerPayload {
+  ServerHandshake,
+  WorldMetadata,
+  WorldStateSnapshot,
+  StateBroadcast,
+  RtkCorrection,
+  ServerError,
+  ObjectStateBroadcast
+}
+
+/// Server message envelope (WebSocket binary frame contains one of these)
+/// Note: Use language-specific APIs to parse as root even though ClientMessage
+/// is the declared root_type. flatcc supports parsing any table as root.
+table ServerMessage {
+  payload: ServerPayload;
+  sequence: uint32;
+  timestamp: double;
+}
