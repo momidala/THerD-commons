@@ -37,36 +37,35 @@
   - Validation rules (semantic versioning, path traversal prevention)
 
 - **Code Generation:** FlatBuffers compilers
-  - C headers (flatcc) for THerD client
-  - Rust code (flatc) for THerD-Server
-  - Python bindings (flatc) for Aria-Studio
-  - TypeScript definitions (flatc) for testing
+  - C headers (flatcc) for THerD client — IMPLEMENTED (CMake build-time)
+  - Rust code (flatc) for THerD-Server — IMPLEMENTED (build.rs)
+  - Python bindings (flatc) for Aria-Studio — REQUIRED, not yet implemented
+  - TypeScript definitions (flatc) for testing — REQUIRED, not yet implemented
 
 ## Integration
 
 **Build-Time Code Generation:**
 
-**C (THerD client):**
+**C (THerD client) — build-time generation via CMake FetchContent flatcc:**
 ```cmake
 # CMakeLists.txt
 add_custom_command(
-  OUTPUT ${CMAKE_BINARY_DIR}/generated/protocol/client_message_reader.h
-  COMMAND flatcc -c -o ${CMAKE_BINARY_DIR}/generated/protocol
+  OUTPUT ${CMAKE_BINARY_DIR}/generated/protocol/therd_protocol_builder.h
+  COMMAND flatcc -a -o ${CMAKE_BINARY_DIR}/generated/protocol
           ${THERD_COMMONS}/schema/therd_protocol.fbs
   DEPENDS ${THERD_COMMONS}/schema/therd_protocol.fbs
 )
 ```
 
-**Rust (THerD-Server):**
+**Rust (contract tests) — flatc regenerates at build time:**
 ```rust
-// build.rs
+// tests/contract/rust/build.rs
 fn main() {
-    let schema = "../THerD-commons/schema/therd_protocol.fbs";
-    flatc_rust::run(flatc_rust::Args {
-        inputs: &[Path::new(schema)],
-        out_dir: Path::new(&env::var("OUT_DIR").unwrap()),
-        ..Default::default()
-    }).expect("flatc");
+    let schema = /* path to therd_protocol.fbs */;
+    Command::new("flatc")
+        .args(["--rust", "-o", &out_dir, schema])
+        .status()
+        .expect("flatc not found");
 }
 ```
 
@@ -102,21 +101,25 @@ struct GpsPosition {
   latitude: double;
   longitude: double;
   altitude: double;
-  accuracy: float;
+  // No accuracy field — accuracy is not in the v1.0.0 schema
 }
 
-// Client → Server messages
-union ClientMessage {
+// Client → Server messages (union name: ClientPayload)
+union ClientPayload {
   ClientHandshake,
-  ClientStateUpdate,
-  RtkRequest
+  JoinWorld,
+  StateUpdate,
+  LeaveWorld
 }
 
-// Server → Client messages
-union ServerMessage {
+// Server → Client messages (union name: ServerPayload)
+union ServerPayload {
   ServerHandshake,
-  ServerStateUpdate,
-  RtkCorrection
+  WorldMetadata,
+  WorldStateSnapshot,
+  StateBroadcast,
+  RtkCorrection,
+  ServerError
 }
 ```
 

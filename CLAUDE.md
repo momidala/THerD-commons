@@ -55,20 +55,24 @@ Core message types:
 // Primitives (matching C structs exactly)
 struct Vec3 { x:float; y:float; z:float; }
 struct Quat { x:float; y:float; z:float; w:float; }
-struct GpsPosition { latitude:double; longitude:double; altitude:double; accuracy:float; }
+struct GpsPosition { latitude:double; longitude:double; altitude:double; }
 
-// Client → Server
-union ClientMessage {
+// Client → Server (union name: ClientPayload)
+union ClientPayload {
   ClientHandshake,
-  ClientStateUpdate,
-  RtkRequest
+  JoinWorld,
+  StateUpdate,
+  LeaveWorld
 }
 
-// Server → Client
-union ServerMessage {
+// Server → Client (union name: ServerPayload)
+union ServerPayload {
   ServerHandshake,
-  ServerStateUpdate,
-  RtkCorrection
+  WorldMetadata,
+  WorldStateSnapshot,
+  StateBroadcast,
+  RtkCorrection,
+  ServerError
 }
 ```
 
@@ -77,26 +81,28 @@ union ServerMessage {
 **Consumed by:**
 - **THerD Client (C)** - Generated headers via flatcc
 - **THerD-Server (Rust)** - Generated code via flatc
-- **Aria-Studio (Python)** - Generated bindings for validation
+- **Aria-Studio (Python)** - Python bindings: REQUIRED — not yet implemented
+- **TypeScript (test tooling)** - TypeScript bindings: REQUIRED — not yet implemented
 
 **Build integration:**
 
-C (CMake):
+C (CMake) — build-time generation via CMake FetchContent flatcc:
 ```cmake
 add_custom_command(
-  OUTPUT ${CMAKE_BINARY_DIR}/generated/protocol/client_message_reader.h
-  COMMAND flatcc -c -o ${CMAKE_BINARY_DIR}/generated/protocol
+  OUTPUT ${CMAKE_BINARY_DIR}/generated/protocol/therd_protocol_builder.h
+  COMMAND flatcc -a -o ${CMAKE_BINARY_DIR}/generated/protocol
           ${THERD_COMMONS}/schema/therd_protocol.fbs
+  DEPENDS ${THERD_COMMONS}/schema/therd_protocol.fbs
 )
 ```
 
-Rust (build.rs):
+Rust (build.rs) — flatc regenerates at build time:
 ```rust
-flatc_rust::run(flatc_rust::Args {
-    inputs: &[Path::new("../THerD-commons/schema/therd_protocol.fbs")],
-    out_dir: Path::new(&env::var("OUT_DIR").unwrap()),
-    ..Default::default()
-})
+// tests/contract/rust/build.rs
+Command::new("flatc")
+    .args(["--rust", "-o", &out_dir, schema_str])
+    .status()
+    .expect("flatc not found");
 ```
 
 ## Versioning Strategy
