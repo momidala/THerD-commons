@@ -1,7 +1,7 @@
 # THerD Platform Protocol Specification
 
-**Version:** 1.0.0
-**Date:** 2026-02-14
+**Version:** 1.1.0
+**Date:** 2026-07-17
 **Status:** Active
 
 ## 1. Overview
@@ -120,6 +120,7 @@ Client                                  Server
   | 5. ServerHandshake                     |
   |    - accepted: true                    |
   |    - protocol_version: 1               |
+  |    - player_node_id: 0 (no world yet)  |
   |<---------------------------------------|
   |                                        |
   | 6. JoinWorld                           |
@@ -141,12 +142,31 @@ Client                                  Server
   |     - nodes: [NodeState]               |
   |<---------------------------------------|
   |                                        |
-  | 11. Steady State                       |
+  | 11. ServerHandshake (second)           |
+  |     - player_node_id: <assigned>       |
+  |<---------------------------------------|
+  |                                        |
+  | 12. ObjectStateBroadcast (0..N)        |
+  |     - source_client_id: 0              |
+  |     (persisted object state replay --  |
+  |      only when the world's manifest    |
+  |      sets persist_state: true; see §8) |
+  |<---------------------------------------|
+  |                                        |
+  | 13. Steady State                       |
   |     StateUpdate ←→ StateBroadcast      |
+  |     ObjectStateChange ←→               |
+  |       ObjectStateBroadcast             |
   |     RtkCorrection ←                    |
   |<======================================>|
   |                                        |
 ```
+
+**Two-ServerHandshake pattern:** The server sends `ServerHandshake` twice. The first (step 5)
+carries `player_node_id: 0` because no player node exists until the client joins a world. The
+second (step 11, immediately after `WorldStateSnapshot`) carries the real server-assigned
+`player_node_id` for this client's session. Clients use the second value as their identity for
+`ObjectStateBroadcast.source_client_id` comparisons (see §8).
 
 ### Rejection Flow
 
@@ -251,10 +271,10 @@ When protocol version 2 is released:
 **CI Validation:**
 
 ```bash
-flatc --conform protocol/versions/v1.0.0/therd_protocol.fbs -- protocol/therd_protocol.fbs
+flatc --conform protocol/versions/v1.1.0/therd_protocol.fbs -- protocol/therd_protocol.fbs
 ```
 
-This command validates that the current schema is a legal evolution of the v1.0.0 baseline. Any violation fails the CI build.
+This command validates that the current schema is a legal evolution of the v1.1.0 baseline (the last released version snapshot). Any violation fails the CI build.
 
 **Reference:** https://flatbuffers.dev/evolution/
 
@@ -447,6 +467,65 @@ NodeState {
 
 Client applies snapshot to rebuild complete scene graph.
 
+### Object State Synchronization
+
+Alongside the per-frame transform sync above (`StateUpdate`/`StateBroadcast`), the protocol
+supports discrete, persistable key/value state on scene nodes for multiuser worlds (for example:
+"this vase is broken", "this door is open"). This is a v1.1.0 addition.
+
+**Client → Server:**
+
+`ObjectStateChange` - Sent when a Gravity script calls `object.setState(key, value)`. `value` is
+JSON-encoded (string, number, boolean, or null).
+
+```
+ObjectStateChange {
+  node_id: uint32
+  key: string
+  value: string
+}
+```
+
+**Server → All Clients (except sender):**
+
+`ObjectStateBroadcast` - Server relays the change to every other connected client. Receiving
+clients apply it as if `object.setState(key, value)` had been called locally.
+
+```
+ObjectStateBroadcast {
+  node_id: uint32
+  key: string
+  value: string
+  source_client_id: uint32
+}
+```
+
+**`source_client_id` semantics:**
+
+- **Client-originated change:** `source_client_id` is the sending client's server-assigned
+  `player_node_id` (see §3, second `ServerHandshake`). Receiving clients skip broadcasts whose
+  `source_client_id` matches their own `player_node_id` - they already applied the change
+  locally when they sent it.
+- **Server-originated replay:** `source_client_id` is `0`. This identifies state replayed from
+  persistent storage when a client joins a world with persistence enabled (below) - it did not
+  originate from any currently-connected client.
+
+**World-state persistence:**
+
+When a world's `manifest.json` sets `persist_state: true`:
+
+- Every accepted `ObjectStateChange` is broadcast as above, and also upserted into the server's
+  persistent state store, keyed by `(node_id, key)`.
+- Every client that joins that world - not only the first joiner - receives the full
+  accumulated object state as a sequence of `ObjectStateBroadcast` messages with
+  `source_client_id: 0`, sent after the initial `WorldStateSnapshot` and the second
+  `ServerHandshake` (see §3, step 12).
+- If `persist_state` is unset or `false`, object state is in-memory only for the life of the
+  running world (lost when the last player leaves or the server restarts), and no replay occurs
+  on join.
+- A fresh world upload clears any previously persisted object state for that world - a new
+  upload means a fresh start.
+
 ## 9. Error Handling
 
 ### Error Message Types
@@ -571,15 +650,17 @@ Server should implement per-client rate limits:
 | `JoinWorld` | world_id | After successful handshake, to join a world |
 | `StateUpdate` | node_id, position, rotation, changed_flags | When local scene node is modified |
 | `LeaveWorld` | (empty) | Before WebSocket close for clean disconnect |
+| `ObjectStateChange` | node_id, key, value | When a Gravity script calls `object.setState(key, value)` (multiuser worlds; see §8 Object State Synchronization) |
 
 ### Server Messages
 
 | Message | Fields | When Sent |
 |---------|--------|-----------|
-| `ServerHandshake` | protocol_version, server_version, accepted, reject_reason | Response to ClientHandshake |
+| `ServerHandshake` | protocol_version, server_version, accepted, reject_reason, player_node_id | Sent twice per connection: once after ClientHandshake (player_node_id=0) and again after JoinWorld (real assigned player_node_id) - see §3 |
 | `WorldMetadata` | world_id, name, origin, version, asset_manifest | Response to JoinWorld |
 | `WorldStateSnapshot` | nodes, timestamp | After WorldMetadata (initial load) or on reconnect |
 | `StateBroadcast` | updates, source_client_id | When server relays StateUpdate to other clients |
+| `ObjectStateBroadcast` | node_id, key, value, source_client_id | When server relays ObjectStateChange to other clients (source_client_id=player_node_id), or replays persisted object state on join (source_client_id=0); see §8 |
 | `RtkCorrection` | rtcm_data, timestamp | ~1 Hz, relaying base station corrections |
 | `ServerError` | code, message | When recoverable error occurs |
 
@@ -626,3 +707,4 @@ Server should implement per-client rate limits:
 | Version | Date | Changes |
 |---------|------|---------|
 | 1.0.0 | 2026-02-14 | Initial protocol specification for Phase 1 |
+| 1.1.0 | 2026-07-17 | Doc-only catch-up (D-C7) to the v1.1.0 schema (already shipped): documented `ObjectStateChange`/`ObjectStateBroadcast` (discrete per-object key/value state, §8), `ServerHandshake.player_node_id` and the two-handshake connection flow (§3), and world-state persistence replay semantics (`source_client_id=0` for server-originated replay, §8). Corrected the `flatc --conform` baseline reference in §5 from the stale v1.0.0 pin to v1.1.0, matching the CI schema-guard job. No schema or code changes. |
