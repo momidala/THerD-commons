@@ -33,13 +33,13 @@ This document defines the communication contract between THerD clients (C implem
 
 ### Serialization
 
-- **WebSocket messages:** FlatBuffers binary serialization (schema: `protocol/therd_protocol.fbs`)
+- **WebSocket messages:** FlatBuffers binary serialization (schema: `schema/therd_protocol.fbs`)
 - **HTTP metadata:** JSON acceptable for REST metadata endpoints (world list, server status)
 - **HTTP assets:** Raw binary files (GLTF, PNG, WAV, compiled bytecode)
 
 ### Schema Source of Truth
 
-All message structures are defined in `protocol/therd_protocol.fbs`. This schema is compiled by:
+All message structures are defined in `schema/therd_protocol.fbs`. This schema is compiled by:
 
 - **flatcc** (C client code generation)
 - **flatc --rust** (Rust server code generation)
@@ -271,7 +271,7 @@ When protocol version 2 is released:
 **CI Validation:**
 
 ```bash
-flatc --conform protocol/versions/v1.1.0/therd_protocol.fbs -- protocol/therd_protocol.fbs
+flatc --conform docs/versions/v1.1.0/therd_protocol.fbs -- schema/therd_protocol.fbs
 ```
 
 This command validates that the current schema is a legal evolution of the v1.1.0 baseline (the last released version snapshot). Any violation fails the CI build.
@@ -285,7 +285,7 @@ This command validates that the current schema is a legal evolution of the v1.1.
 3. Update schema comments to document new fields
 4. Regenerate C and Rust code from schema
 5. CI validates schema evolution before merge
-6. On major version bump, archive new baseline in `protocol/versions/v{X}.0.0/`
+6. On major version bump, archive new baseline in `docs/versions/v{X}.0.0/`
 
 ## 6. World Coordinate System
 
@@ -669,7 +669,7 @@ Server should implement per-client rate limits:
 ### Client (C) Implementation
 
 - [ ] Integrate flatcc via CMake FetchContent
-- [ ] Generate C code: `flatcc -a -o THerD/src/protocol/generated/ protocol/therd_protocol.fbs`
+- [ ] Generate C code: `flatcc -a -o build/generated/protocol/ schema/therd_protocol.fbs`
 - [ ] Implement WebSocket client with binary frame support
 - [ ] Implement connection flow (handshake → join → state sync)
 - [ ] Always verify buffers before parsing
